@@ -19,6 +19,7 @@ pub const FONT_SIZE_MESSAGE: i32 = 20; // "Data Unavailable" and other info mess
 // Constants for the step response calculation method (mimicking PlasmaTree and PTB PTstepcalc.m)
 pub const FRAME_LENGTH_S: f64 = 2.0; // Length of each window in seconds (PTB uses 2s)
 pub const RESPONSE_LENGTH_S: f64 = 0.5; // Length of the step response to keep (500ms typical)
+pub const PEAK_SEARCH_MAX_S_ROLL_PITCH: f64 = 0.15; // Roll/pitch peak is searched only before this time (PTB PTstepcalc.m: t < 150 ms); yaw uses the full response
 pub const SUPERPOSITION_FACTOR: usize = 16; // Number of overlapping windows (can be tuned)
 pub const TUKEY_ALPHA: f64 = 1.0; // Alpha for Tukey window (1.0 is Hanning window)
 
@@ -367,6 +368,7 @@ pub const PEAK_ACCEPTABLE_MULTIPLIER: f64 = 0.98; // Acceptable (PEAK_ACCEPTABLE
 pub const PEAK_OVERSHOOT_MULTIPLIER: f64 = 0.92; // Overshoot (PEAK_ACCEPTABLE_MAX–PEAK_SIGNIFICANT_MIN): +≈8.7% D
 pub const PEAK_VALUE_MIN_CLAMP: f64 = 0.1; // Minimum peak value clamp to prevent divide-by-zero in undershoot multiplier
 pub const D_STEP_OPTIONAL: u32 = 1; // D decrement for optional near-optimal fine-tune hint
+pub const D_TARGET_WITHIN_ROUNDING_NOTE: &str = "P:D target is within rounding of the current D"; // shown when every P:D tier rounds to the current D
 
 // Sanity check limits for P:D ratio recommendations
 // Note: MIN_REASONABLE_PD_RATIO of 0.3 accommodates large aircraft where D > P
