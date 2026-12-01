@@ -244,7 +244,7 @@ pub fn plot_motor_spectrums(
     let rpm_filter_rate_hz = filter_response::extract_rpm_filter_rate(header_metadata);
     let rpm_freqs = rpm_filter_config
         .as_ref()
-        .and_then(|c| filter_response::rpm_motor_frequencies(log_data, c));
+        .and_then(|c| filter_response::rpm_motor_frequencies(log_data, c, motor_channels));
 
     let sr_value = if let Some(sr) = sample_rate {
         sr

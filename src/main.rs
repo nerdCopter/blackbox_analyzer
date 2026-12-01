@@ -2520,7 +2520,7 @@ INFO: Skipping Step Response input data filtering for {input_file_str}: {reason}
     let dynamic_notch = filter_response::extract_dynamic_notch_range(Some(&header_metadata));
     let rpm_motor_frequencies = rpm_filter
         .as_ref()
-        .and_then(|c| filter_response::rpm_motor_frequencies(&all_log_data, c));
+        .and_then(|c| filter_response::rpm_motor_frequencies(&all_log_data, c, &motor_channels));
     if let Some(ref rpm) = rpm_filter {
         for (label, text) in
             filter_response::rpm_motor_frequency_lines(rpm, rpm_motor_frequencies.as_ref())
