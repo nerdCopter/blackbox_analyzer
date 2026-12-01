@@ -10,7 +10,7 @@ use crate::constants::{
     COLOR_OPTIMAL_P_SKIP, COLOR_OPTIMAL_P_TEXT, COLOR_OPTIMAL_P_WARNING,
     COLOR_STEP_RESPONSE_COMBINED, COLOR_STEP_RESPONSE_HIGH_SP, COLOR_STEP_RESPONSE_LOW_SP,
     LINE_WIDTH_STEP_RESPONSE, LOW_AUTHORITY_SETPOINT_THRESHOLD_DEG_S, RESPONSE_LENGTH_S,
-    STEADY_STATE_END_S, STEADY_STATE_START_S, STEP_RESPONSE_Y_FLOOR_TOLERANCE,
+    STEADY_STATE_END_S, STEADY_STATE_START_S,
 };
 use crate::data_analysis::calc_step_response; // For average_responses
 use crate::data_analysis::calc_step_response::{compute_setpoint_authority, SetpointAuthority};
@@ -75,22 +75,16 @@ pub struct OptimalPConfig {
 
 /// Y-axis range for the step-response plot from the global trace min/max.
 /// Returns None when either bound is not finite.
-/// The axis floor is 0 so the plot origin is (0, 0), as in PIDtoolbox, unless a trace goes
-/// below -STEP_RESPONSE_Y_FLOOR_TOLERANCE (real undershoot); then the floor follows the data.
-/// The top bound is the center of the data plus 55% of its range (10% total padding).
+/// The floor is always 0 so the plot origin is (0, 0), as in PIDtoolbox (`ylim([0 ...])`). A step
+/// response starts at 0; samples below 0 are deconvolution noise and are clipped by the axis only
+/// (series data is not modified). The top bound is the center of the data plus 55% of its range.
 fn step_response_y_range(resp_min: f64, resp_max: f64) -> Option<(f64, f64)> {
     if !resp_min.is_finite() || !resp_max.is_finite() {
         return None;
     }
     let range = (resp_max - resp_min).max(0.1);
     let mid = (resp_max + resp_min) / 2.0;
-    let half_range = range * 0.55;
-    let lower = if resp_min >= -STEP_RESPONSE_Y_FLOOR_TOLERANCE {
-        0.0
-    } else {
-        mid - half_range
-    };
-    Some((lower, mid + half_range))
+    Some((0.0, mid + range * 0.55))
 }
 
 /// Generates the Stacked Step Response Plot (Blue, Orange, Red)
@@ -762,20 +756,14 @@ mod y_range_tests {
     }
 
     #[test]
-    fn floor_is_zero_for_small_dip_below_zero() {
+    fn floor_is_zero_for_dips_below_zero() {
         // min -0.003, max 1.5: range 1.503, mid 0.7485, half 0.82665 -> top 1.57515
         let (lo, hi) = step_response_y_range(-0.003, 1.5).unwrap();
         assert_eq!(lo, 0.0);
         assert!((hi - 1.57515).abs() < 1e-9);
-    }
-
-    #[test]
-    fn floor_at_tolerance_boundary_is_zero_and_beyond_follows_data() {
-        let (lo, _) = step_response_y_range(-STEP_RESPONSE_Y_FLOOR_TOLERANCE, 1.0).unwrap();
-        assert_eq!(lo, 0.0);
-        // min -0.5, max 1.0: range 1.5, mid 0.25, half 0.825 -> floor -0.575
+        // min -0.5, max 1.0: range 1.5, mid 0.25, half 0.825 -> top 1.075
         let (lo, hi) = step_response_y_range(-0.5, 1.0).unwrap();
-        assert!((lo - (-0.575)).abs() < 1e-12);
+        assert_eq!(lo, 0.0);
         assert!((hi - 1.075).abs() < 1e-12);
     }
 

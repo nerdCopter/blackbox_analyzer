@@ -299,11 +299,6 @@ pub const COLOR_OPTIMAL_P_WARNING: RGBColor = RGBColor(200, 100, 0);
 pub const COLOR_OPTIMAL_P_RECOMMENDATION: RGBColor = RGBColor(0, 150, 0);
 pub const COLOR_OPTIMAL_P_SKIP: RGBColor = RGBColor(120, 60, 60);
 
-// Step-response y-axis floor is 0 (origin (0,0)) unless a trace goes below the negative of this
-// value. Measured trace minima on a log cross-section were within a few thousandths below 0
-// (unit step scale); 0.05 absorbs such dips and still lets real undershoot set the floor.
-pub const STEP_RESPONSE_Y_FLOOR_TOLERANCE: f64 = 0.05;
-
 // Stroke widths for lines
 pub const LINE_WIDTH_PLOT: u32 = 1; // Width for plot lines
 pub const LINE_WIDTH_STEP_RESPONSE: u32 = 2; // Width for the step-response curves (other plots use LINE_WIDTH_PLOT)
