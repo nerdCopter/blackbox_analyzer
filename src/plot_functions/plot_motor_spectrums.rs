@@ -16,6 +16,7 @@ use crate::data_analysis::calc_step_response; // For tukeywin
 use crate::data_analysis::fft_utils; // For fft_forward
 use crate::data_analysis::filter_response;
 use crate::data_input::log_data::LogRowData;
+use crate::motor_names::{motor_channel, motor_label};
 use crate::plot_framework::record_written_this_run;
 use plotters::prelude::*;
 use plotters::style::colors::full_palette::{AMBER, BLUE, GREEN, ORANGE, PURPLE, RED};
@@ -42,7 +43,10 @@ type MotorSpectrumData = (Vec<f64>, Vec<f64>, f64);
 /// burst is the failure mode this looks for, and averaging over the whole flight is exactly
 /// what hides one.
 pub struct MotorOscillationResult {
+    /// Position among the log's motor columns (indexing only).
     pub motor_idx: usize,
+    /// `motor[N]` header channel number (labels only).
+    pub motor_channel: usize,
     pub max_amplitude: Option<f64>,
     pub oscillation_detected: bool,
     pub peak_in_range: Option<f64>,
@@ -180,6 +184,7 @@ fn collect_motor_time_series(
 pub fn detect_motor_oscillations(
     log_data: &[LogRowData],
     sample_rate: Option<f64>,
+    motor_channels: &[usize],
 ) -> Vec<MotorOscillationResult> {
     let Some(sr_value) = sample_rate else {
         return Vec::new();
@@ -201,8 +206,8 @@ pub fn detect_motor_oscillations(
             let (event_time_s, peak_in_range, avg_in_range) = match worst {
                 Some((t, peak, avg)) => {
                     println!(
-                        "  ⚠️  Motor {}: Potential oscillation detected in {:.0}-{:.0} Hz range at t={:.2}s (peak {:.1} >> avg {:.1})",
-                        motor_idx, MOTOR_OSCILLATION_FREQ_MIN_HZ, MOTOR_OSCILLATION_FREQ_MAX_HZ, t, peak, avg
+                        "  ⚠️  {}: Potential oscillation detected in {:.0}-{:.0} Hz range at t={:.2}s (peak {:.1} >> avg {:.1})",
+                        motor_label(motor_channel(motor_channels, motor_idx)), MOTOR_OSCILLATION_FREQ_MIN_HZ, MOTOR_OSCILLATION_FREQ_MAX_HZ, t, peak, avg
                     );
                     (Some(t), Some(peak), Some(avg))
                 }
@@ -210,6 +215,7 @@ pub fn detect_motor_oscillations(
             };
             MotorOscillationResult {
                 motor_idx,
+                motor_channel: motor_channel(motor_channels, motor_idx),
                 max_amplitude: None,
                 oscillation_detected,
                 peak_in_range,
@@ -227,6 +233,7 @@ pub fn plot_motor_spectrums(
     root_name: &str,
     sample_rate: Option<f64>,
     header_metadata: Option<&[(String, String)]>,
+    motor_channels: &[usize],
 ) -> Result<Vec<MotorOscillationResult>, Box<dyn Error>> {
     let output_file = format!("{root_name}_Motor_Spectrums_stacked.png");
 
@@ -267,7 +274,10 @@ pub fn plot_motor_spectrums(
 
     for (motor_idx, samples) in motor_samples.iter().enumerate() {
         if samples.is_empty() {
-            println!("  Motor {}: No data available", motor_idx);
+            println!(
+                "  {}: No data available",
+                motor_label(motor_channel(motor_channels, motor_idx))
+            );
             motor_spectrums.push(None);
             continue;
         }
@@ -275,8 +285,8 @@ pub fn plot_motor_spectrums(
         // Minimum samples needed for meaningful FFT
         if samples.len() < MIN_FFT_SAMPLES {
             println!(
-                "  Motor {}: Insufficient data ({} samples, need >= {})",
-                motor_idx,
+                "  {}: Insufficient data ({} samples, need >= {})",
+                motor_label(motor_channel(motor_channels, motor_idx)),
                 samples.len(),
                 MIN_FFT_SAMPLES
             );
@@ -316,7 +326,11 @@ pub fn plot_motor_spectrums(
         };
 
         motor_spectrums.push(Some((frequencies, amplitudes, motor_max)));
-        println!("  Motor {}: Max amplitude = {:.2}", motor_idx, motor_max);
+        println!(
+            "  {}: Max amplitude = {:.2}",
+            motor_label(motor_channel(motor_channels, motor_idx)),
+            motor_max
+        );
     }
 
     // Check for oscillation issues via a sliding window, not the single whole-log spectrum
@@ -325,7 +339,7 @@ pub fn plot_motor_spectrums(
     // it under the 3x-avg/absolute-amplitude bar long before a multi-minute flight is done;
     // confirmed against two real-world desync logs during development — one showed 45
     // sliding-window episodes this catches that the whole-log FFT reported as "None".
-    let mut motor_osc_results = detect_motor_oscillations(log_data, Some(sr_value));
+    let mut motor_osc_results = detect_motor_oscillations(log_data, Some(sr_value), motor_channels);
     for result in &mut motor_osc_results {
         result.max_amplitude = motor_spectrums
             .get(result.motor_idx)
@@ -401,7 +415,10 @@ pub fn plot_motor_spectrums(
 
             // Create chart
             let motor_color = MOTOR_COLORS[motor_idx % MOTOR_COLORS.len()];
-            let chart_title = format!("Motor {} Spectrum", motor_idx);
+            let chart_title = format!(
+                "{} Spectrum",
+                motor_label(motor_channel(motor_channels, motor_idx))
+            );
 
             let mut chart = ChartBuilder::on(area)
                 .caption(&chart_title, crate::font_config::FONT_TUPLE_CHART_TITLE)
@@ -436,7 +453,7 @@ pub fn plot_motor_spectrums(
                     filtered_data.iter().copied(),
                     ShapeStyle::from(motor_color).stroke_width(LINE_WIDTH_PLOT),
                 ))?
-                .label(format!("Motor {}", motor_idx))
+                .label(motor_label(motor_channel(motor_channels, motor_idx)))
                 .legend(move |(x, y)| {
                     PathElement::new(
                         vec![(x, y), (x + 20, y)],
