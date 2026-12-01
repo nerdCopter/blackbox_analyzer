@@ -8,6 +8,7 @@ use crate::constants::{
     MOTOR_ERPM_PLOT_Y_AXIS_MAX, MOTOR_ERPM_PLOT_Y_AXIS_MIN, PLOT_HEIGHT, PLOT_WIDTH,
 };
 use crate::data_input::log_data::LogRowData;
+use crate::motor_names::{motor_channel, motor_label};
 use crate::plot_framework::record_written_this_run;
 use crate::plot_functions::motor_desync::MotorDesyncResult;
 
@@ -32,6 +33,7 @@ pub fn plot_motor_erpm(
     log_data: &[LogRowData],
     root_name: &str,
     motor_desync_results: &[MotorDesyncResult],
+    motor_channels: &[usize],
 ) -> Result<(), Box<dyn Error>> {
     let output_file = format!("{root_name}_Motor_vs_eRPM_stacked.png");
 
@@ -161,7 +163,10 @@ pub fn plot_motor_erpm(
             .map(|(t, _, e)| (*t, (e - erpm_min) / erpm_range * 100.0))
             .collect();
 
-        let chart_title = format!("Motor {motor_idx}: Command vs eRPM (% of own range)");
+        let chart_title = format!(
+            "{}: Command vs eRPM (% of own range)",
+            motor_label(motor_channel(motor_channels, motor_idx))
+        );
         let mut chart = ChartBuilder::on(area)
             .caption(&chart_title, crate::font_config::FONT_TUPLE_CHART_TITLE)
             .margin(5)

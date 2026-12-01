@@ -342,6 +342,7 @@ fn zero_d_gain_axes(header_metadata: &[(String, String)]) -> [bool; 3] {
 /// 7. `[bool; 4]`: Flags indicating if debug[0-3] headers were found.
 /// 8. `bool`: Whether debug[0-2] is being used as a gyroUnfilt fallback (debug_mode-validated).
 /// 9. `Vec<(String, String)>`: Header metadata key-value pairs found before CSV headers.
+/// 10. `Vec<usize>`: `motor[N]` header channel numbers, ascending; entry `i` is the channel of `LogRowData::motors[i]`.
 pub fn parse_log_file(input_file_path: &Path, debug_mode: bool) -> LogParseResult {
     // --- Header Definition and Index Mapping ---
     let target_headers = [
@@ -885,6 +886,7 @@ pub fn parse_log_file(input_file_path: &Path, debug_mode: bool) -> LogParseResul
         debug_header_found,
         using_debug_fallback,
         header_metadata,
+        motor_channel_numbers,
     ))
 }
 
@@ -1174,5 +1176,67 @@ mod tests {
         );
         let data = result.expect("parse").0;
         assert_eq!(data[0].d_term, [Some(7.0), Some(8.0), Some(0.0)]);
+    }
+
+    fn motor_channels_of(motor_cols: &[&str]) -> Vec<usize> {
+        let mut cols = columns_with(&["axisD[0]", "axisD[1]", "axisD[2]"]);
+        cols.extend_from_slice(motor_cols);
+        let n = cols.len();
+        let row: Vec<String> = (0..n).map(|i| i.to_string()).collect();
+        let row = row.join(",");
+        let (_dir, result) = parse_synthetic(
+            &["rollPID,26,35,13", "pitchPID,26,35,13", "yawPID,26,35,9"],
+            &cols,
+            &[row.as_str(), row.as_str()],
+        );
+        let parsed = result.expect("parse");
+        assert_eq!(parsed.0[0].motors.len(), motor_cols.len());
+        parsed.9
+    }
+
+    #[test]
+    fn motor_channels_contiguous_from_zero() {
+        let ch = motor_channels_of(&["motor[0]", "motor[1]", "motor[2]", "motor[3]"]);
+        assert_eq!(ch, vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn motor_channels_with_gap_keep_header_numbers() {
+        assert_eq!(motor_channels_of(&["motor[0]", "motor[2]"]), vec![0, 2]);
+    }
+
+    #[test]
+    fn motor_channels_not_starting_at_zero() {
+        assert_eq!(
+            motor_channels_of(&["motor[1]", "motor[2]", "motor[3]"]),
+            vec![1, 2, 3]
+        );
+    }
+
+    #[test]
+    fn motor_channels_single_motor() {
+        assert_eq!(motor_channels_of(&["motor[3]"]), vec![3]);
+    }
+
+    #[test]
+    fn motor_channels_out_of_order_columns_sorted_and_values_follow_channel() {
+        // Columns motor[2], motor[0]: values come from the matching column, channel list ascending.
+        let mut cols = columns_with(&["axisD[0]", "axisD[1]", "axisD[2]"]);
+        cols.extend_from_slice(&["motor[2]", "motor[0]"]);
+        let base = "0,1,2,3,4,5,6,7,8,9,0";
+        let row = format!("{base},222,100");
+        let (_dir, result) = parse_synthetic(
+            &["rollPID,26,35,13", "pitchPID,26,35,13", "yawPID,26,35,9"],
+            &cols,
+            &[row.as_str(), row.as_str()],
+        );
+        let parsed = result.expect("parse");
+        assert_eq!(parsed.9, vec![0, 2]);
+        assert_eq!(parsed.0[0].motors, vec![Some(100.0), Some(222.0)]);
+    }
+
+    #[test]
+    fn motor_channels_empty_without_motor_columns() {
+        assert!(motor_channels_of(&[]).is_empty());
     }
 }
