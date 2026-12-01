@@ -95,7 +95,7 @@ pub fn plot_gyro_spectrums(
     // No eRPM or no pole count: the RPM overlay is not drawn; no frequency is guessed.
     let rpm_base_hz = rpm_filter_config
         .as_ref()
-        .and_then(|c| filter_response::rpm_motor_frequencies(log_data, c))
+        .and_then(|c| filter_response::rpm_motor_frequencies(log_data, c, &[]))
         .map(|f| f.pooled);
 
     let mut all_fft_raw_data: AllFFTData = Default::default();
