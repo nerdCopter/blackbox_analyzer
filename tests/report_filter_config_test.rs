@@ -142,6 +142,7 @@ fn report_lists_rpm_filter_motor_frequency_ranges() {
             }),
             None,
         ],
+        motor_channels: vec![0, 1],
     }));
     assert!(contents.contains(
         "- **RPM Filter motor frequency:** 167–290 Hz (median 229) (all motors, 10th–90th percentile, from eRPM)"

@@ -51,6 +51,7 @@ pub type LogParseResult = Result<
         [bool; 4],             // debug_header_found (fixed: 4 fields)
         bool,                  // using_debug_fallback (debug_mode-validated, see log_parser)
         Vec<(String, String)>, // header_metadata
+        Vec<usize>, // motor_channels: motor[N] header numbers, ascending, aligned with LogRowData::motors
     ),
     Box<dyn Error>,
 >;
