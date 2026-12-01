@@ -25,6 +25,7 @@ use crate::data_analysis::optimal_p_estimation::{OptimalPAnalysis, PRecommendati
 use crate::data_analysis::stick_distribution::StickDistributionResult;
 use crate::data_analysis::transfer_function_estimation::Confidence;
 use crate::data_input::pid_metadata::format_d_target;
+use crate::motor_names::motor_label;
 use crate::plot_functions::motor_desync::{
     fallback_oscillation_overlaps, DesyncConfidence, MotorDesyncResult,
 };
@@ -587,7 +588,7 @@ pub fn generate_markdown_report(
             writeln!(
                 md,
                 "| {} | {} | {} | {} | {} | {} |",
-                r.motor_idx, max_amp, osc, peak, avg, event_time
+                r.motor_channel, max_amp, osc, peak, avg, event_time
             )?;
         }
         writeln!(md)?;
@@ -626,7 +627,7 @@ pub fn generate_markdown_report(
                 writeln!(
                     md,
                     "| {} | Insufficient signal | N/A | N/A | N/A | N/A | N/A | N/A |",
-                    r.motor_idx
+                    r.motor_channel
                 )?;
                 continue;
             }
@@ -671,7 +672,7 @@ pub fn generate_markdown_report(
             writeln!(
                 md,
                 "| {} | {} | {} | {} | {} | {} | {} | {} |",
-                r.motor_idx,
+                r.motor_channel,
                 telemetry,
                 de_facto_count,
                 possible_count,
@@ -692,10 +693,11 @@ pub fn generate_markdown_report(
         let overlaps =
             fallback_oscillation_overlaps(&report.motor_desync_results, &report.motor_results);
         if !overlaps.is_empty() {
-            for (motor_idx, count) in &overlaps {
+            for (motor_ch, count) in &overlaps {
                 writeln!(
                     md,
-                    "**⚠ Note:** Motor {motor_idx}'s Fallback event(s) ({count} overlapping event(s)) coincides with a Motor Oscillation detection — may be chronic tune/mechanical resonance rather than a desync. See Fallback column above for exact timestamps."
+                    "**⚠ Note:** {}'s Fallback event(s) ({count} overlapping event(s)) coincides with a Motor Oscillation detection — may be chronic tune/mechanical resonance rather than a desync. See Fallback column above for exact timestamps.",
+                    motor_label(*motor_ch)
                 )?;
             }
             writeln!(md)?;
@@ -986,6 +988,7 @@ fn fmt_dterm_rec(rec: &DTermRec) -> String {
 mod tests {
     use super::*;
     use crate::data_analysis::calc_step_response::{displayed_response, find_peak_value};
+    use crate::plot_functions::motor_desync::MotorDesyncEvent;
     use ndarray::{Array1, Array2};
 
     fn empty_report(step_reports: Vec<StepAxisReport>) -> FlightReport {
@@ -1048,6 +1051,46 @@ mod tests {
         generate_markdown_report(&empty_report(vec![step]), &path).expect("report");
         let text = fs::read_to_string(&path).expect("read");
         assert!(text.contains("- **Peak Value:** 1.200"), "{text}");
+    }
+
+    // Spec: motor rows and the overlap note carry the header channel number (motor[2] is
+    // "2"), with the note text from the shared `motor_label`, not the column position.
+    #[test]
+    fn report_carries_motor_channel_number_for_gapped_set() {
+        let mut report = empty_report(Vec::new());
+        report.motor_results = vec![MotorOscillationResult {
+            motor_idx: 1,
+            motor_channel: 2,
+            max_amplitude: None,
+            oscillation_detected: true,
+            peak_in_range: Some(9.0),
+            avg_in_range: Some(1.0),
+            event_time_s: Some(10.5),
+        }];
+        report.motor_desync_results = vec![MotorDesyncResult {
+            motor_idx: 1,
+            motor_channel: 2,
+            erpm_signal_available: false,
+            fallback_used: true,
+            events: vec![MotorDesyncEvent {
+                time_s: 10.0,
+                confidence: DesyncConfidence::Fallback,
+            }],
+        }];
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("report.md");
+        generate_markdown_report(&report, &path).expect("report");
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(text.contains("| 2 | N/A | ⚠ Detected |"), "{text}");
+        assert!(
+            text.contains("| 2 | Fallback (no eRPM) | 0 | 0 | 1 |"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("{}'s Fallback", motor_label(2))),
+            "{text}"
+        );
+        assert!(!text.contains("Motor 1's"), "{text}");
     }
 
     // Spec: a skipped axis appears in the report with the same reason text as the console and
