@@ -76,8 +76,9 @@ pub struct OptimalPConfig {
 /// Y-axis range for the step-response plot from the global trace min/max.
 /// Returns None when either bound is not finite.
 /// The floor is always 0 so the plot origin is (0, 0), as in PIDtoolbox (`ylim([0 ...])`). A step
-/// response starts at 0; samples below 0 are deconvolution noise and are clipped by the axis only
-/// (series data is not modified). The top bound is the center of the data plus 55% of its range.
+/// response starts at 0; samples below 0 are clipped by the axis only (series data is not
+/// modified), so a negative excursion is not visible. The top bound is the center of the data
+/// plus 55% of its range.
 fn step_response_y_range(resp_min: f64, resp_max: f64) -> Option<(f64, f64)> {
     if !resp_min.is_finite() || !resp_max.is_finite() {
         return None;
