@@ -6,6 +6,7 @@ mod data_analysis;
 mod data_input;
 mod debug_mode_lookup;
 mod font_config;
+mod motor_names;
 mod pid_context;
 mod plot_framework;
 mod plot_functions;
@@ -194,6 +195,7 @@ use crate::constants::{
 // Specific plot function imports
 use crate::data_analysis::coherence_analysis::{analyze_coherence, console_lines};
 use crate::data_analysis::stick_distribution::analyze_stick_distribution;
+use crate::motor_names::motor_label;
 use crate::plot_functions::motor_desync::{detect_motor_desync, fallback_oscillation_overlaps};
 use crate::plot_functions::plot_bode::plot_bode_analysis;
 use crate::plot_functions::plot_coherence::plot_coherence;
@@ -1316,6 +1318,7 @@ fn process_file(
         _debug_header_found,
         using_debug_fallback,
         header_metadata,
+        motor_channels,
     ) = match pre_parsed
         // A cached parse failure may be transient (file locked/still being flushed at
         // profiling time); retry with a fresh parse rather than reusing a stale error.
@@ -2409,12 +2412,13 @@ INFO: Skipping Step Response input data filtering for {input_file_str}: {reason}
             &root_name_string,
             sample_rate,
             Some(&header_metadata),
+            &motor_channels,
         )?
     } else if plot_config.motor_erpm {
         // Oscillation detection alone (no plot) — keeps the Fallback-tier overlap caveat and
         // the Motor Oscillation report section available under --desync without also writing
         // the Motor Spectrums PNG, which --desync's "only the eRPM plot" contract excludes.
-        detect_motor_oscillations(&all_log_data, sample_rate)
+        detect_motor_oscillations(&all_log_data, sample_rate, &motor_channels)
     } else {
         vec![]
     };
@@ -2423,19 +2427,25 @@ INFO: Skipping Step Response input data filtering for {input_file_str}: {reason}
         // Baseline always comes from the full untrimmed log; report_window (when a trim is
         // active) only restricts which flagged events get reported (IT #182).
         let desync_source = desync_full_log_data.as_deref().unwrap_or(&all_log_data);
-        detect_motor_desync(desync_source, desync_report_window)
+        detect_motor_desync(desync_source, desync_report_window, &motor_channels)
     } else {
         vec![]
     };
 
-    for (motor_idx, count) in fallback_oscillation_overlaps(&motor_desync_results, &motor_results) {
+    for (motor_ch, count) in fallback_oscillation_overlaps(&motor_desync_results, &motor_results) {
         println!(
-            "  ⚠️  Motor {motor_idx} Fallback desync event(s) ({count} overlapping) coincides with a Motor Oscillation detection — see Fallback table for exact times"
+            "  ⚠️  {} Fallback desync event(s) ({count} overlapping) coincides with a Motor Oscillation detection — see Fallback table for exact times",
+            motor_label(motor_ch)
         );
     }
 
     if plot_config.motor_erpm {
-        plot_motor_erpm(&all_log_data, &root_name_string, &motor_desync_results)?;
+        plot_motor_erpm(
+            &all_log_data,
+            &root_name_string,
+            &motor_desync_results,
+            &motor_channels,
+        )?;
     }
 
     if plot_config.psd {
@@ -2532,7 +2542,7 @@ INFO: Skipping Step Response input data filtering for {input_file_str}: {reason}
     let dynamic_notch = filter_response::extract_dynamic_notch_range(Some(&header_metadata));
     let rpm_motor_frequencies = rpm_filter
         .as_ref()
-        .and_then(|c| filter_response::rpm_motor_frequencies(&all_log_data, c));
+        .and_then(|c| filter_response::rpm_motor_frequencies(&all_log_data, c, &motor_channels));
     if let Some(ref rpm) = rpm_filter {
         for (label, text) in
             filter_response::rpm_motor_frequency_lines(rpm, rpm_motor_frequencies.as_ref())

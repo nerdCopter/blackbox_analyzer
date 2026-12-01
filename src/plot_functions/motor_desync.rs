@@ -12,6 +12,7 @@ use crate::constants::{
     PARITY_DIVISOR,
 };
 use crate::data_input::log_data::LogRowData;
+use crate::motor_names::motor_channel;
 use crate::plot_functions::plot_motor_spectrums::MotorOscillationResult;
 
 /// Confidence tier of a flagged event — see `detect_motor_desync` for how each is derived.
@@ -45,7 +46,10 @@ pub struct MotorDesyncEvent {
 
 /// Per-motor desync-detection summary.
 pub struct MotorDesyncResult {
+    /// Position among the log's motor columns (indexing only).
     pub motor_idx: usize,
+    /// `motor[N]` header channel number (labels only).
+    pub motor_channel: usize,
     /// False when this motor's command or eRPM signal never varied enough to analyze —
     /// missing telemetry, near-constant command, or the motor never spun meaningfully. Also
     /// false when `fallback_used` is true, since no real eRPM analysis ran for any motor.
@@ -239,7 +243,7 @@ fn detect_possible(samples: &MotorSamples, motor_min: f64, motor_range: f64) -> 
 /// that error is a rare, sustained outlier for this specific flight (not just a single-sample
 /// overshoot, which ordinary punchy flying produces routinely) AND at least one motor is
 /// commanded near its own ceiling in that same window — the flight controller visibly fighting
-/// something. Returns `(motor_idx, time_s)` pairs, one per motor that was high during a flagged
+/// something. Returns `(motor position, time_s)` pairs, one per motor that was high during a flagged
 /// window (a window can implicate more than one motor).
 ///
 /// Calibrated against the same three confirmed crash logs used for `DeFacto`/`Possible` (using
@@ -394,6 +398,7 @@ fn filter_to_window(
 pub fn detect_motor_desync(
     log_data: &[LogRowData],
     report_window: Option<(f64, f64)>,
+    motor_channels: &[usize],
 ) -> Vec<MotorDesyncResult> {
     let motor_count = log_data
         .iter()
@@ -423,6 +428,7 @@ pub fn detect_motor_desync(
             .enumerate()
             .map(|(motor_idx, events)| MotorDesyncResult {
                 motor_idx,
+                motor_channel: motor_channel(motor_channels, motor_idx),
                 erpm_signal_available: false,
                 fallback_used: true,
                 events: filter_to_window(events, report_window),
@@ -438,6 +444,7 @@ pub fn detect_motor_desync(
         if samples.motor.len() < 2 {
             results.push(MotorDesyncResult {
                 motor_idx,
+                motor_channel: motor_channel(motor_channels, motor_idx),
                 erpm_signal_available: false,
                 fallback_used: false,
                 events: Vec::new(),
@@ -463,6 +470,7 @@ pub fn detect_motor_desync(
         if motor_range < MOTOR_DESYNC_MIN_MOTOR_RANGE || erpm_range < MOTOR_DESYNC_MIN_ERPM_RANGE {
             results.push(MotorDesyncResult {
                 motor_idx,
+                motor_channel: motor_channel(motor_channels, motor_idx),
                 erpm_signal_available: false,
                 fallback_used: false,
                 events: Vec::new(),
@@ -494,6 +502,7 @@ pub fn detect_motor_desync(
 
         results.push(MotorDesyncResult {
             motor_idx,
+            motor_channel: motor_channel(motor_channels, motor_idx),
             erpm_signal_available: true,
             fallback_used: false,
             events: filter_to_window(events, report_window),
@@ -507,14 +516,14 @@ pub fn detect_motor_desync(
 /// of a same-motor Motor Oscillation detection (`plot_motor_spectrums.rs`) — a known, confirmed
 /// cause of `Fallback` false positives (chronic tune/mechanical resonance can also produce a
 /// large gyro/setpoint tracking error, with no way for `Fallback` to tell that apart from a
-/// real desync). Returns `(motor_idx, count)` pairs (count = number of overlapping events)
+/// real desync). Returns `(motor_channel, count)` pairs (count = number of overlapping events)
 /// to caveat in the console and report, without suppressing or altering the underlying event —
 /// `Fallback` stays as-is by design; this only flags when its known blind spot may apply.
 pub fn fallback_oscillation_overlaps(
     desync_results: &[MotorDesyncResult],
     motor_results: &[MotorOscillationResult],
 ) -> Vec<(usize, usize)> {
-    // Group overlaps by motor_idx, counting how many overlapping events each motor has
+    // Group overlaps by motor channel, counting how many overlapping events each motor has
     let mut overlaps_by_motor: std::collections::HashMap<usize, usize> =
         std::collections::HashMap::new();
     for desync in desync_results {
@@ -534,13 +543,13 @@ pub fn fallback_oscillation_overlaps(
             if event.confidence == DesyncConfidence::Fallback
                 && (event.time_s - osc_time).abs() <= MOTOR_DESYNC_FALLBACK_OSCILLATION_OVERLAP_S
             {
-                *overlaps_by_motor.entry(desync.motor_idx).or_insert(0) += 1;
+                *overlaps_by_motor.entry(desync.motor_channel).or_insert(0) += 1;
             }
         }
     }
     // Convert to sorted vector for deterministic ordering
     let mut overlaps_vec: Vec<(usize, usize)> = overlaps_by_motor.into_iter().collect();
-    overlaps_vec.sort_by_key(|&(motor_idx, _)| motor_idx);
+    overlaps_vec.sort_by_key(|&(motor_ch, _)| motor_ch);
     overlaps_vec
 }
 
@@ -574,7 +583,7 @@ mod tests {
             data.push(row(t, 1, 0, motor, erpm));
         }
 
-        let results = detect_motor_desync(&data, None);
+        let results = detect_motor_desync(&data, None, &[]);
         assert!(results[0].erpm_signal_available);
         assert!(results[0].events.is_empty());
     }
@@ -614,7 +623,7 @@ mod tests {
         // max, eRPM never follows), caught with a rich baseline available.
         let (data, _, _) = de_facto_test_log();
 
-        let results = detect_motor_desync(&data, None);
+        let results = detect_motor_desync(&data, None, &[]);
         assert_eq!(results[0].events.len(), 1);
         assert_eq!(results[0].events[0].confidence, DesyncConfidence::DeFacto);
     }
@@ -633,7 +642,7 @@ mod tests {
         let (data, anomaly_start_s, anomaly_end_s) = de_facto_test_log();
         let report_start_s = anomaly_start_s - MOTOR_DESYNC_SUSTAIN_S;
 
-        let results = detect_motor_desync(&data, Some((report_start_s, anomaly_end_s)));
+        let results = detect_motor_desync(&data, Some((report_start_s, anomaly_end_s)), &[]);
         assert_eq!(results[0].events.len(), 1);
         assert_eq!(results[0].events[0].confidence, DesyncConfidence::DeFacto);
         assert!(results[0].events[0].time_s >= report_start_s);
@@ -648,7 +657,7 @@ mod tests {
         let (data, anomaly_start_s, _) = de_facto_test_log();
         let before_anomaly_s = anomaly_start_s - MOTOR_DESYNC_SUSTAIN_S;
 
-        let results = detect_motor_desync(&data, Some((0.0, before_anomaly_s)));
+        let results = detect_motor_desync(&data, Some((0.0, before_anomaly_s)), &[]);
         assert!(results[0].events.is_empty());
     }
 
@@ -701,7 +710,7 @@ mod tests {
         // check still catches it.
         let (data, _, _) = possible_test_log();
 
-        let results = detect_motor_desync(&data, None);
+        let results = detect_motor_desync(&data, None, &[]);
         assert_eq!(results[0].events.len(), 1);
         assert_eq!(results[0].events[0].confidence, DesyncConfidence::Possible);
     }
@@ -716,7 +725,7 @@ mod tests {
         let (data, burst_start_s, burst_end_s) = possible_test_log();
         let report_start_s = burst_start_s - MOTOR_DESYNC_POSSIBLE_SUSTAIN_S;
 
-        let results = detect_motor_desync(&data, Some((report_start_s, burst_end_s)));
+        let results = detect_motor_desync(&data, Some((report_start_s, burst_end_s)), &[]);
         assert_eq!(results[0].events.len(), 1);
         assert_eq!(results[0].events[0].confidence, DesyncConfidence::Possible);
         assert!(results[0].events[0].time_s >= report_start_s);
@@ -728,7 +737,7 @@ mod tests {
         let (data, burst_start_s, _) = possible_test_log();
         let before_burst_s = burst_start_s - MOTOR_DESYNC_POSSIBLE_SUSTAIN_S;
 
-        let results = detect_motor_desync(&data, Some((0.0, before_burst_s)));
+        let results = detect_motor_desync(&data, Some((0.0, before_burst_s)), &[]);
         assert!(results[0].events.is_empty());
     }
 
@@ -741,7 +750,7 @@ mod tests {
             data.push(row(t, 1, 0, motor, 12.0));
         }
 
-        let results = detect_motor_desync(&data, None);
+        let results = detect_motor_desync(&data, None, &[]);
         assert!(!results[0].erpm_signal_available);
         assert!(results[0].events.is_empty());
     }
@@ -756,7 +765,7 @@ mod tests {
             data.push(row(t, 1, 0, motor, erpm));
         }
 
-        let results = detect_motor_desync(&data, None);
+        let results = detect_motor_desync(&data, None, &[]);
         assert!(!results[0].erpm_signal_available);
         assert!(results[0].events.is_empty());
     }
@@ -781,7 +790,7 @@ mod tests {
             data.push(row(t, 1, 0, motor, erpm));
         }
 
-        let results = detect_motor_desync(&data, None);
+        let results = detect_motor_desync(&data, None, &[]);
         assert!(results[0].events.is_empty());
     }
 
@@ -834,7 +843,7 @@ mod tests {
         let anomaly_start_s = BASELINE_SAMPLES as f64 * SAMPLE_INTERVAL_S;
         let before_anomaly_s = anomaly_start_s - MOTOR_DESYNC_FALLBACK_SUSTAIN_S;
 
-        let results = detect_motor_desync(&data, None);
+        let results = detect_motor_desync(&data, None, &[]);
         assert!(results[0].fallback_used);
         assert!(!results[0].erpm_signal_available);
         assert_eq!(results[0].events.len(), 1);
@@ -842,7 +851,7 @@ mod tests {
 
         // Same log, report_window ends before the anomaly could ever be flagged — Fallback tier
         // respects the window filter the same way as the eRPM-based tiers (IT #182).
-        let windowed = detect_motor_desync(&data, Some((0.0, before_anomaly_s)));
+        let windowed = detect_motor_desync(&data, Some((0.0, before_anomaly_s)), &[]);
         assert!(windowed[0].events.is_empty());
     }
 
@@ -873,7 +882,7 @@ mod tests {
             i += 1;
         }
 
-        let results = detect_motor_desync(&data, None);
+        let results = detect_motor_desync(&data, None, &[]);
         assert!(results[0].fallback_used);
         assert!(results[0].events.is_empty());
     }
@@ -893,7 +902,7 @@ mod tests {
             data.push(fallback_row(t, motor, [sp, sp, sp], [sp, sp, sp]));
         }
 
-        let results = detect_motor_desync(&data, None);
+        let results = detect_motor_desync(&data, None, &[]);
         assert!(results[0].fallback_used);
         assert!(results[0].events.is_empty());
     }
@@ -905,6 +914,7 @@ mod tests {
     ) -> MotorOscillationResult {
         MotorOscillationResult {
             motor_idx,
+            motor_channel: motor_idx,
             max_amplitude: None,
             oscillation_detected: detected,
             peak_in_range: None,
@@ -916,10 +926,44 @@ mod tests {
     fn desync_result(motor_idx: usize, events: Vec<MotorDesyncEvent>) -> MotorDesyncResult {
         MotorDesyncResult {
             motor_idx,
+            motor_channel: motor_idx,
             erpm_signal_available: false,
             fallback_used: true,
             events,
         }
+    }
+
+    #[test]
+    fn gapped_motor_set_results_carry_header_channel_numbers() {
+        // Header set motor[0], motor[2]: position 1 is channel 2.
+        let mut data = Vec::new();
+        for i in 0u32..10 {
+            let mut r = LogRowData {
+                time_sec: Some(i as f64 * SAMPLE_INTERVAL_S),
+                ..Default::default()
+            };
+            r.motors = vec![Some(100.0), Some(200.0)];
+            data.push(r);
+        }
+        let results = detect_motor_desync(&data, None, &[0, 2]);
+        assert_eq!(results.len(), 2);
+        assert_eq!((results[0].motor_idx, results[0].motor_channel), (0, 0));
+        assert_eq!((results[1].motor_idx, results[1].motor_channel), (1, 2));
+    }
+
+    #[test]
+    fn overlaps_are_keyed_by_channel_number_for_gapped_set() {
+        let mut d = desync_result(
+            1,
+            vec![MotorDesyncEvent {
+                time_s: 10.0,
+                confidence: DesyncConfidence::Fallback,
+            }],
+        );
+        d.motor_channel = 2;
+        let mut o = osc_result(1, true, Some(10.5));
+        o.motor_channel = 2;
+        assert_eq!(fallback_oscillation_overlaps(&[d], &[o]), vec![(2, 1)]);
     }
 
     #[test]
