@@ -73,6 +73,21 @@ pub struct OptimalPConfig {
     pub skip_reasons: [Option<String>; AXIS_COUNT],
 }
 
+/// Y-axis range for the step-response plot from the global trace min/max.
+/// Returns None when either bound is not finite.
+/// The floor is always 0 so the plot origin is (0, 0), as in PIDtoolbox (`ylim([0 ...])`). A step
+/// response starts at 0; samples below 0 are clipped by the axis only (series data is not
+/// modified), so a negative excursion is not visible. The top bound is the center of the data
+/// plus 55% of its range.
+fn step_response_y_range(resp_min: f64, resp_max: f64) -> Option<(f64, f64)> {
+    if !resp_min.is_finite() || !resp_max.is_finite() {
+        return None;
+    }
+    let range = (resp_max - resp_min).max(0.1);
+    let mid = (resp_max + resp_min) / 2.0;
+    Some((0.0, mid + range * 0.55))
+}
+
 /// Generates the Stacked Step Response Plot (Blue, Orange, Red)
 ///
 /// Parameters are grouped logically (input data, metadata, display options, and analysis results),
@@ -697,27 +712,12 @@ pub fn plot_step_response(
     }
 
     // Calculate unified Y-axis range across ALL axes for symmetric scaling (issue #115)
-    let (final_resp_min, final_resp_max) =
-        if global_resp_min.is_finite() && global_resp_max.is_finite() {
-            // Simple symmetric range expansion with 10% TOTAL padding (~5% per side)
-            let range = (global_resp_max - global_resp_min).max(0.1);
-            let mid = (global_resp_max + global_resp_min) / 2.0;
-            // half_range = range * 0.55 gives a total span of 1.1*range (10% total expansion)
-            // which corresponds to ≈5% padding on each side of the center.
-            let half_range = range * 0.55;
-            // A step response starts at 0.0. When no trace goes below 0, put the axis floor at 0
-            // so the plot origin is (0, 0), as in PIDtoolbox.
-            let lower = if global_resp_min >= 0.0 {
-                0.0
-            } else {
-                mid - half_range
-            };
-            (lower, mid + half_range)
-        } else {
+    let (final_resp_min, final_resp_max) = step_response_y_range(global_resp_min, global_resp_max)
+        .unwrap_or_else(|| {
             // Default range if no valid data
             eprintln!("⚠️  No finite step response data found. Using default range.");
             (-0.2, 1.8) // A reasonable default for normalized step responses
-        };
+        });
 
     let x_range = 0f64..step_response_plot_duration_s * 1.05;
     let y_range = final_resp_min..final_resp_max;
@@ -742,4 +742,36 @@ pub fn plot_step_response(
         plot_type_name,
         move |axis_idx_for_closure| plot_data_per_axis[axis_idx_for_closure].as_ref().cloned(),
     )
+}
+
+#[cfg(test)]
+mod y_range_tests {
+    use super::*;
+
+    #[test]
+    fn floor_is_zero_when_all_positive() {
+        // range 1.0, mid 0.6, half 0.55 -> top 1.15
+        let (lo, hi) = step_response_y_range(0.1, 1.1).unwrap();
+        assert_eq!(lo, 0.0);
+        assert!((hi - 1.15).abs() < 1e-12);
+    }
+
+    #[test]
+    fn floor_is_zero_for_dips_below_zero() {
+        // min -0.003, max 1.5: range 1.503, mid 0.7485, half 0.82665 -> top 1.57515
+        let (lo, hi) = step_response_y_range(-0.003, 1.5).unwrap();
+        assert_eq!(lo, 0.0);
+        assert!((hi - 1.57515).abs() < 1e-9);
+        // min -0.5, max 1.0: range 1.5, mid 0.25, half 0.825 -> top 1.075
+        let (lo, hi) = step_response_y_range(-0.5, 1.0).unwrap();
+        assert_eq!(lo, 0.0);
+        assert!((hi - 1.075).abs() < 1e-12);
+    }
+
+    #[test]
+    fn non_finite_input_gives_none() {
+        assert!(step_response_y_range(f64::INFINITY, f64::NEG_INFINITY).is_none());
+        assert!(step_response_y_range(f64::NAN, 1.0).is_none());
+        assert!(step_response_y_range(0.0, f64::INFINITY).is_none());
+    }
 }

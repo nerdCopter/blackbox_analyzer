@@ -1546,6 +1546,8 @@ pub fn rpm_harmonic_label(harmonic: u32) -> String {
 pub struct RpmMotorFrequencies {
     pub pooled: RpmFundamentalHz,
     pub per_motor: Vec<Option<RpmFundamentalHz>>, // Indexed like LogRowData::motors
+    /// Header channel number of each `per_motor` entry (see `crate::motor_names`).
+    pub motor_channels: Vec<usize>,
 }
 
 /// Motor frequency ranges from the log's eRPM channels and `motor_poles`. None when the config
@@ -1553,6 +1555,7 @@ pub struct RpmMotorFrequencies {
 pub fn rpm_motor_frequencies(
     log_data: &[LogRowData],
     config: &RpmFilterConfig,
+    motor_channels: &[usize],
 ) -> Option<RpmMotorFrequencies> {
     let poles = config.motor_poles?;
     let motor_count = log_data.first().map(|r| r.motors.len()).unwrap_or(0);
@@ -1572,7 +1575,14 @@ pub fn rpm_motor_frequencies(
             )
         })
         .collect();
-    Some(RpmMotorFrequencies { pooled, per_motor })
+    let motor_channels = (0..motor_count)
+        .map(|m| crate::motor_names::motor_channel(motor_channels, m))
+        .collect();
+    Some(RpmMotorFrequencies {
+        pooled,
+        per_motor,
+        motor_channels,
+    })
 }
 
 /// Median motor fundamental (Hz) per throttle bin, pooling all motors. A sample lands in the
@@ -1709,8 +1719,8 @@ pub fn rpm_motor_frequency_lines(
         .iter()
         .enumerate()
         .map(|(i, m)| match m {
-            Some(r) => format!("M{i} {}", range(r, 1.0)),
-            None => format!("M{i} no eRPM"),
+            Some(r) => format!("M{} {}", f.motor_channels[i], range(r, 1.0)),
+            None => format!("M{} no eRPM", f.motor_channels[i]),
         })
         .collect::<Vec<_>>()
         .join(", ");
@@ -1931,6 +1941,7 @@ mod tests {
                 high: 300.0,
             },
             per_motor: vec![],
+            motor_channels: vec![],
         };
         let lines = rpm_motor_frequency_lines(&cfg, Some(&freqs));
         assert!(lines
@@ -2091,6 +2102,7 @@ mod tests {
                 }),
                 None,
             ],
+            motor_channels: vec![0, 1],
         };
         let lines = rpm_motor_frequency_lines(&cfg, Some(&f));
         assert_eq!(lines[0].0, "motor frequency");
@@ -2103,6 +2115,13 @@ mod tests {
             "Harmonic 1 167–290 Hz (median 229), Harmonic 2 334–580 Hz (median 458)"
         );
         assert_eq!(lines[2].1, "M0 160–280 Hz (median 220), M1 no eRPM");
+        // Header set motor[0], motor[2]: the second motor is channel 2, not 1.
+        let gapped = RpmMotorFrequencies {
+            motor_channels: vec![0, 2],
+            ..f.clone()
+        };
+        let lines = rpm_motor_frequency_lines(&cfg, Some(&gapped));
+        assert_eq!(lines[2].1, "M0 160–280 Hz (median 220), M2 no eRPM");
         let none = rpm_motor_frequency_lines(&cfg, None);
         assert_eq!(none.len(), 1);
         assert!(none[0].1.contains("unavailable"));
