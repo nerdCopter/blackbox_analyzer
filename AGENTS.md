@@ -58,6 +58,7 @@
   - Align verbosity with existing documentation style in OVERVIEW.md
   - Verify placement fits the document structure and flow
 - Update Table of Contents in OVERVIEW.md when adding new sections
+- README.md and OVERVIEW.md state no version number, git SHA or commit date, and no example of them. They drift from the code and are hard to maintain. The version line format lives in `src/version_info.rs` and its tests.
 - Keep README.md usage/examples synchronized with actual CLI flags in `src/main.rs`
   - The README usage block holds the `--help` text verbatim (only the binary name differs); the test `readme_usage_block_matches_help_text` fails when they differ. Change `usage_text` in `src/main.rs` and the README together.
 - The Optimal P recommendation table in `OVERVIEW.md` is pinned by the test `recommendation_table_follows_td_zone_and_noise`. Change the rule, the table and the test together.
