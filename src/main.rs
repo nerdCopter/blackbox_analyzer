@@ -12,6 +12,7 @@ mod plot_framework;
 mod plot_functions;
 mod report;
 mod types;
+mod version_info;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -58,13 +59,6 @@ fn print_discovery_skip_warning(message: &str) {
         print_block_separator();
     }
     eprintln!("{message}");
-}
-
-// Build version string from git info with fallbacks for builds without vergen metadata
-fn get_version_string() -> String {
-    let sha = option_env!("VERGEN_GIT_SHA").unwrap_or("unknown");
-    let date = option_env!("VERGEN_GIT_COMMIT_DATE").unwrap_or("unknown");
-    format!("{sha} ({date})")
 }
 
 // Plot configuration struct
@@ -2771,7 +2765,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Print version at start of every execution. No trailing blank line here — every
     // first-file transition (plain CSV or .bbl export) already prints its own leading blank,
     // so this would otherwise stack into two blank lines before the very first file only.
-    println!("{} {}", env!("CARGO_PKG_NAME"), get_version_string());
+    println!("{}", version_info::version_banner());
 
     // --- Argument Parsing ---
     let converted = convert_os_args(env::args_os());

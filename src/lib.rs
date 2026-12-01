@@ -11,3 +11,4 @@ pub mod plot_framework;
 pub mod plot_functions;
 pub mod report;
 pub mod types;
+pub mod version_info;
