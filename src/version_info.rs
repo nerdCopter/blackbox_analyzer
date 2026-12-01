@@ -1,17 +1,26 @@
 // src/version_info.rs - Version banner shared by every output that shows the version.
 
-use crate::constants::VERSION_UNKNOWN_FIELD;
+use crate::constants::{VERGEN_PLACEHOLDER, VERSION_UNKNOWN_FIELD};
+
+/// A git field is unknown when it is absent or holds the vergen placeholder.
+fn git_field(value: Option<&str>) -> &str {
+    match value {
+        Some(v) if v != VERGEN_PLACEHOLDER => v,
+        _ => VERSION_UNKNOWN_FIELD,
+    }
+}
 
 /// Formats `<name> <crate version> (<git sha> <commit date>)`.
-/// A missing git field (build without git metadata) becomes `VERSION_UNKNOWN_FIELD`.
+/// A missing git field, or one holding the vergen placeholder (build without git metadata),
+/// becomes `VERSION_UNKNOWN_FIELD`.
 pub fn format_version(
     name: &str,
     crate_version: &str,
     git_sha: Option<&str>,
     commit_date: Option<&str>,
 ) -> String {
-    let sha = git_sha.unwrap_or(VERSION_UNKNOWN_FIELD);
-    let date = commit_date.unwrap_or(VERSION_UNKNOWN_FIELD);
+    let sha = git_field(git_sha);
+    let date = git_field(commit_date);
     format!("{name} {crate_version} ({sha} {date})")
 }
 
@@ -54,6 +63,32 @@ mod tests {
     fn one_missing_field_is_replaced_alone() {
         assert_eq!(
             format_version("blackbox_analyzer", "0.2.1", Some("abc1234"), None),
+            "blackbox_analyzer 0.2.1 (abc1234 unknown)"
+        );
+    }
+
+    #[test]
+    fn vergen_placeholder_is_shown_as_unknown() {
+        assert_eq!(
+            format_version(
+                "blackbox_analyzer",
+                "0.2.1",
+                Some("VERGEN_IDEMPOTENT_OUTPUT"),
+                Some("VERGEN_IDEMPOTENT_OUTPUT")
+            ),
+            "blackbox_analyzer 0.2.1 (unknown unknown)"
+        );
+    }
+
+    #[test]
+    fn placeholder_in_one_field_leaves_the_other() {
+        assert_eq!(
+            format_version(
+                "blackbox_analyzer",
+                "0.2.1",
+                Some("abc1234"),
+                Some("VERGEN_IDEMPOTENT_OUTPUT")
+            ),
             "blackbox_analyzer 0.2.1 (abc1234 unknown)"
         );
     }

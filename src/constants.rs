@@ -6,6 +6,8 @@ use plotters::style::RGBColor;
 
 // Placeholder for a git field missing from the version banner (build without git metadata).
 pub const VERSION_UNKNOWN_FIELD: &str = "unknown";
+// Value vergen emits for a git field it could not read (build outside a git checkout).
+pub const VERGEN_PLACEHOLDER: &str = "VERGEN_IDEMPOTENT_OUTPUT";
 
 // Plot dimensions.
 pub const PLOT_WIDTH: u32 = 2560;
